@@ -2,51 +2,36 @@
 <html lang="he">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>🎧 Audio FX Lab PRO</title>
+<title>🎧 Audio FX Lab ULTRA</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
 
 <style>
 body{
-    margin:0;
-    font-family:system-ui;
-    background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);
-    color:white;
+  margin:0;
+  font-family:system-ui;
+  background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);
+  color:#fff;
 }
-.container{max-width:1100px;margin:auto;padding:25px}
+.container{max-width:1100px;margin:auto;padding:20px}
 .card{
-    background:rgba(255,255,255,.07);
-    backdrop-filter:blur(14px);
-    padding:16px;
-    border-radius:16px;
-    margin:10px 0;
+  background:rgba(255,255,255,.07);
+  backdrop-filter:blur(12px);
+  padding:14px;
+  border-radius:14px;
+  margin:10px 0;
 }
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 input[type=range]{width:100%}
-button{
-    margin:4px;
-    padding:8px 16px;
-    border:none;
-    border-radius:8px;
-    cursor:pointer;
-}
-canvas{
-    width:100%;
-    height:120px;
-    background:#000;
-    border-radius:12px;
-}
-h3{margin:0 0 6px}
+button{padding:8px 14px;border:none;border-radius:8px;margin:3px;cursor:pointer}
 small{opacity:.7}
-.grid{
-    display:grid;
-    grid-template-columns:1fr 1fr;
-    gap:10px;
-}
+canvas{width:100%;height:120px;background:#000;border-radius:10px}
+h3{margin:0 0 4px}
 </style>
 </head>
 
 <body>
 <div class="container">
-<h1>🎧 Audio FX Lab PRO</h1>
+<h1>🎧 Audio FX Lab ULTRA</h1>
 
 <div class="card">
 <input type="file" id="fileInput" accept="audio/*">
@@ -54,207 +39,195 @@ small{opacity:.7}
 <button onclick="stop()">⏹ Stop</button>
 <button onclick="startRec()">⏺ Record</button>
 <button onclick="stopRec()">💾 Export WAV</button>
+<button onclick="resetAll()">🔄 Reset</button>
 </div>
 
 <canvas id="viz"></canvas>
 
-<div class="grid">
-
-<div class="card">
-<h3>Volume</h3>
-<input type="range" id="volume" min="0" max="2" step="0.01" value="1">
-</div>
-
-<div class="card">
-<h3>Speed</h3>
-<input type="range" id="speed" min="0.5" max="2" step="0.01" value="1">
-</div>
-
-<div class="card">
-<h3>Pitch</h3>
-<input type="range" id="pitch" min="-1200" max="1200" value="0">
-</div>
-
-<div class="card">
-<h3>Distortion 🔥</h3>
-<small>צליל מחוספס/גיטרה</small>
-<input type="range" id="dist" min="0" max="400" value="0">
-</div>
-
-<div class="card">
-<h3>Chorus 🌊</h3>
-<input type="range" id="chorus" min="0" max="0.02" step="0.001" value="0">
-</div>
-
-<div class="card">
-<h3>Tremolo</h3>
-<input type="range" id="trem" min="0" max="20" step="0.1" value="0">
-</div>
-
-<div class="card">
-<h3>Bass</h3>
-<input type="range" id="bass" min="-30" max="30" value="0">
-</div>
-
-<div class="card">
-<h3>Mid</h3>
-<input type="range" id="mid" min="-30" max="30" value="0">
-</div>
-
-<div class="card">
-<h3>Treble</h3>
-<input type="range" id="treble" min="-30" max="30" value="0">
-</div>
-
-<div class="card">
-<h3>Delay</h3>
-<input type="range" id="delay" min="0" max="1" step="0.01" value="0">
-</div>
-
-<div class="card">
-<h3>Compressor</h3>
-<input type="range" id="comp" min="0" max="1" step="0.01" value="0">
-</div>
-
-<div class="card">
-<h3>LoFi / Bitcrusher</h3>
-<input type="range" id="lofi" min="0" max="1" step="0.01" value="0">
-</div>
-
-</div>
+<div class="grid" id="controls"></div>
 </div>
 
 <script>
 const ctx = new AudioContext()
-let buffer, source
-let recorder, chunks=[]
 
-/* ---------- Nodes ---------- */
+let buffer=null
+let source=null
+let recordingChunks=[]
+let recorder=null
 
-const gain = ctx.createGain()
+/* =======================
+   NODES
+======================= */
+
+const master = ctx.createGain()
 const analyser = ctx.createAnalyser()
+const dest = ctx.createMediaStreamDestination()
 
-const bass = ctx.createBiquadFilter()
-bass.type="lowshelf"
+master.connect(analyser)
+analyser.connect(ctx.destination)
+analyser.connect(dest)
 
-const mid = ctx.createBiquadFilter()
-mid.type="peaking"
-mid.frequency.value=1000
+/* EQ */
+const bass = ctx.createBiquadFilter(); bass.type="lowshelf"; bass.frequency.value=150
+const mid = ctx.createBiquadFilter(); mid.type="peaking"; mid.frequency.value=1000
+const treble = ctx.createBiquadFilter(); treble.type="highshelf"; treble.frequency.value=3000
 
-const treble = ctx.createBiquadFilter()
-treble.type="highshelf"
-
+/* FX */
+const distortion = ctx.createWaveShaper()
 const delayNode = ctx.createDelay(2)
 const delayGain = ctx.createGain()
-
-const distortion = ctx.createWaveShaper()
-
 const compressor = ctx.createDynamicsCompressor()
+const panner = ctx.createPanner()
+const lowpass = ctx.createBiquadFilter(); lowpass.type="lowpass"
+const highpass = ctx.createBiquadFilter(); highpass.type="highpass"
 
-/* chain */
-gain.connect(bass)
+/* CHAIN */
 bass.connect(mid)
 mid.connect(treble)
 treble.connect(distortion)
 distortion.connect(delayNode)
 delayNode.connect(delayGain)
-delayGain.connect(compressor)
-compressor.connect(analyser)
-analyser.connect(ctx.destination)
+delayGain.connect(lowpass)
+lowpass.connect(highpass)
+highpass.connect(panner)
+panner.connect(compressor)
+compressor.connect(master)
 
-/* ---------- File ---------- */
+/* =======================
+   FILE
+======================= */
 
 fileInput.onchange = async e=>{
-    const arr = await e.target.files[0].arrayBuffer()
-    buffer = await ctx.decodeAudioData(arr)
+  const arr = await e.target.files[0].arrayBuffer()
+  buffer = await ctx.decodeAudioData(arr)
 }
 
-/* ---------- Playback ---------- */
+/* =======================
+   PLAYBACK (FIXED)
+======================= */
 
-function createSource(){
-    source = ctx.createBufferSource()
-    source.buffer = buffer
-    source.connect(gain)
+function createSource(reverse=false){
+  const s = ctx.createBufferSource()
+
+  if(reverse){
+    const rev = ctx.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate)
+    for(let c=0;c<buffer.numberOfChannels;c++){
+      rev.getChannelData(c).set(buffer.getChannelData(c).slice().reverse())
+    }
+    s.buffer = rev
+  }else{
+    s.buffer = buffer
+  }
+
+  s.connect(bass)
+  return s
 }
 
 function play(){
-    if(!buffer) return
-    createSource()
-    source.start()
+  if(!buffer) return
+  stop()
+
+  source = createSource(reverseToggle)
+  source.playbackRate.value = speedVal
+  source.detune.value = pitchVal
+  source.start()
 }
 
 function stop(){
-    source?.stop()
+  try{ source?.stop() }catch{}
+  source=null
 }
 
-/* ---------- Effects ---------- */
+/* =======================
+   RECORD EXPORT (FIXED)
+======================= */
 
-volume.oninput = e=> gain.gain.value = e.target.value
-speed.oninput = e=> source.playbackRate.value = e.target.value
-pitch.oninput = e=> source.detune.value = e.target.value
-
-bass.oninput = e=> bass.gain.value = e.target.value
-mid.oninput = e=> mid.gain.value = e.target.value
-treble.oninput = e=> treble.gain.value = e.target.value
-
-delay.oninput = e=>{
-    delayNode.delayTime.value = e.target.value
-    delayGain.gain.value = e.target.value
-}
-
-dist.oninput = e=>{
-    const k = e.target.value
-    const curve = new Float32Array(44100)
-    for(let i=0;i<44100;i++){
-        let x=i*2/44100-1
-        curve[i]=(1+k)*x/(1+k*Math.abs(x))
-    }
-    distortion.curve = curve
-}
-
-comp.oninput = e=>{
-    compressor.threshold.value = -50 + (e.target.value*40)
-}
-
-/* ---------- Recording ---------- */
-
-const dest = ctx.createMediaStreamDestination()
-analyser.connect(dest)
 recorder = new MediaRecorder(dest.stream)
 
-recorder.ondataavailable = e=> chunks.push(e.data)
+recorder.ondataavailable=e=>recordingChunks.push(e.data)
 
-recorder.onstop = ()=>{
-    const blob = new Blob(chunks,{type:'audio/wav'})
-    const url = URL.createObjectURL(blob)
-    const a=document.createElement("a")
-    a.href=url
-    a.download="export.wav"
-    a.click()
-    chunks=[]
+recorder.onstop=()=>{
+  const blob=new Blob(recordingChunks,{type:'audio/wav'})
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(blob)
+  a.download='audio_fx_export.wav'
+  a.click()
+  recordingChunks=[]
 }
 
 function startRec(){ recorder.start() }
 function stopRec(){ recorder.stop() }
 
-/* ---------- Visualizer ---------- */
+/* =======================
+   CONTROLS
+======================= */
+
+let speedVal=1
+let pitchVal=0
+let reverseToggle=false
+
+const controls = [
+["Volume","שליטה בעוצמה הכוללת",0,2,0.01,1,v=>master.gain.value=v],
+["Speed","מהירות ניגון",0.5,2,0.01,1,v=>{speedVal=v; if(source) source.playbackRate.value=v}],
+["Pitch","שינוי גובה צליל (סמי-טונים)",-1200,1200,1,0,v=>{pitchVal=v; if(source) source.detune.value=v}],
+["Bass","תדרים נמוכים", -30,30,1,0,v=>bass.gain.value=v],
+["Mid","תדרי אמצע", -30,30,1,0,v=>mid.gain.value=v],
+["Treble","תדרים גבוהים", -30,30,1,0,v=>treble.gain.value=v],
+["LowPass","חותך גבוהים",200,20000,100,20000,v=>lowpass.frequency.value=v],
+["HighPass","חותך נמוכים",0,2000,10,0,v=>highpass.frequency.value=v],
+["Delay","Echo חוזר",0,1,0.01,0,v=>{delayNode.delayTime.value=v;delayGain.gain.value=v}],
+["Distortion","צליל מחוספס/גיטרה",0,400,1,0,v=>{
+ const curve=new Float32Array(44100)
+ for(let i=0;i<44100;i++){let x=i*2/44100-1;curve[i]=(1+v)*x/(1+v*Math.abs(x))}
+ distortion.curve=curve
+}],
+["Compressor","איזון עוצמות",0,1,0.01,0,v=>compressor.threshold.value=-60+(v*40)],
+["3D X","מיקום מרחבי שמאל/ימין",-5,5,0.1,0,v=>panner.positionX.value=v],
+["3D Z","עומק קדימה/אחורה",-5,5,0.1,1,v=>panner.positionZ.value=v],
+]
+
+controls.forEach(c=>{
+ const div=document.createElement("div")
+ div.className="card"
+ div.innerHTML=`
+ <h3>${c[0]}</h3>
+ <small>${c[1]}</small>
+ <input type="range" min="${c[2]}" max="${c[3]}" step="${c[4]}" value="${c[5]}">
+ `
+ div.querySelector("input").oninput=e=>c[6](+e.target.value)
+ document.getElementById("controls").appendChild(div)
+})
+
+/* reverse toggle */
+const revBtn=document.createElement("button")
+revBtn.textContent="🔁 Reverse"
+revBtn.onclick=()=>{reverseToggle=!reverseToggle}
+document.querySelector(".container .card").appendChild(revBtn)
+
+/* =======================
+   VISUALIZER
+======================= */
 
 const canvas=document.getElementById("viz")
-const c=canvas.getContext("2d")
+const g=canvas.getContext("2d")
 analyser.fftSize=256
 const data=new Uint8Array(analyser.frequencyBinCount)
 
 function draw(){
-    requestAnimationFrame(draw)
-    analyser.getByteFrequencyData(data)
-    c.clearRect(0,0,canvas.width,canvas.height)
-    let w=canvas.width/data.length
-    for(let i=0;i<data.length;i++){
-        let h=data[i]
-        c.fillRect(i*w,120-h/2,w-1,h/2)
-    }
+ requestAnimationFrame(draw)
+ analyser.getByteFrequencyData(data)
+ g.clearRect(0,0,canvas.width,canvas.height)
+ const w=canvas.width/data.length
+ for(let i=0;i<data.length;i++){
+   let h=data[i]
+   g.fillRect(i*w,120-h/2,w-1,h/2)
+ }
 }
 draw()
+
+/* reset */
+function resetAll(){ location.reload() }
+
 </script>
 </body>
 </html>
