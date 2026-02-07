@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="he">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>🎧 Audio FX Lab PRO</title>
+
+<style>
+body{
+    margin:0;
+    font-family:system-ui;
+    background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);
+    color:white;
+}
+.container{max-width:1100px;margin:auto;padding:25px}
+.card{
+    background:rgba(255,255,255,.07);
+    backdrop-filter:blur(14px);
+    padding:16px;
+    border-radius:16px;
+    margin:10px 0;
+}
+input[type=range]{width:100%}
+button{
+    margin:4px;
+    padding:8px 16px;
+    border:none;
+    border-radius:8px;
+    cursor:pointer;
+}
+canvas{
+    width:100%;
+    height:120px;
+    background:#000;
+    border-radius:12px;
+}
+h3{margin:0 0 6px}
+small{opacity:.7}
+.grid{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:10px;
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+<h1>🎧 Audio FX Lab PRO</h1>
+
+<div class="card">
+<input type="file" id="fileInput" accept="audio/*">
+<button onclick="play()">▶ Play</button>
+<button onclick="stop()">⏹ Stop</button>
+<button onclick="startRec()">⏺ Record</button>
+<button onclick="stopRec()">💾 Export WAV</button>
+</div>
+
+<canvas id="viz"></canvas>
+
+<div class="grid">
+
+<div class="card">
+<h3>Volume</h3>
+<input type="range" id="volume" min="0" max="2" step="0.01" value="1">
+</div>
+
+<div class="card">
+<h3>Speed</h3>
+<input type="range" id="speed" min="0.5" max="2" step="0.01" value="1">
+</div>
+
+<div class="card">
+<h3>Pitch</h3>
+<input type="range" id="pitch" min="-1200" max="1200" value="0">
+</div>
+
+<div class="card">
+<h3>Distortion 🔥</h3>
+<small>צליל מחוספס/גיטרה</small>
+<input type="range" id="dist" min="0" max="400" value="0">
+</div>
+
+<div class="card">
+<h3>Chorus 🌊</h3>
+<input type="range" id="chorus" min="0" max="0.02" step="0.001" value="0">
+</div>
+
+<div class="card">
+<h3>Tremolo</h3>
+<input type="range" id="trem" min="0" max="20" step="0.1" value="0">
+</div>
+
+<div class="card">
+<h3>Bass</h3>
+<input type="range" id="bass" min="-30" max="30" value="0">
+</div>
+
+<div class="card">
+<h3>Mid</h3>
+<input type="range" id="mid" min="-30" max="30" value="0">
+</div>
+
+<div class="card">
+<h3>Treble</h3>
+<input type="range" id="treble" min="-30" max="30" value="0">
+</div>
+
+<div class="card">
+<h3>Delay</h3>
+<input type="range" id="delay" min="0" max="1" step="0.01" value="0">
+</div>
+
+<div class="card">
+<h3>Compressor</h3>
+<input type="range" id="comp" min="0" max="1" step="0.01" value="0">
+</div>
+
+<div class="card">
+<h3>LoFi / Bitcrusher</h3>
+<input type="range" id="lofi" min="0" max="1" step="0.01" value="0">
+</div>
+
+</div>
+</div>
+
+<script>
+const ctx = new AudioContext()
+let buffer, source
+let recorder, chunks=[]
+
+/* ---------- Nodes ---------- */
+
+const gain = ctx.createGain()
+const analyser = ctx.createAnalyser()
+
+const bass = ctx.createBiquadFilter()
+bass.type="lowshelf"
+
+const mid = ctx.createBiquadFilter()
+mid.type="peaking"
+mid.frequency.value=1000
+
+const treble = ctx.createBiquadFilter()
+treble.type="highshelf"
+
+const delayNode = ctx.createDelay(2)
+const delayGain = ctx.createGain()
+
+const distortion = ctx.createWaveShaper()
+
+const compressor = ctx.createDynamicsCompressor()
+
+/* chain */
+gain.connect(bass)
+bass.connect(mid)
+mid.connect(treble)
+treble.connect(distortion)
+distortion.connect(delayNode)
+delayNode.connect(delayGain)
+delayGain.connect(compressor)
+compressor.connect(analyser)
+analyser.connect(ctx.destination)
+
+/* ---------- File ---------- */
+
+fileInput.onchange = async e=>{
+    const arr = await e.target.files[0].arrayBuffer()
+    buffer = await ctx.decodeAudioData(arr)
+}
+
+/* ---------- Playback ---------- */
+
+function createSource(){
+    source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.connect(gain)
+}
+
+function play(){
+    if(!buffer) return
+    createSource()
+    source.start()
+}
+
+function stop(){
+    source?.stop()
+}
+
+/* ---------- Effects ---------- */
+
+volume.oninput = e=> gain.gain.value = e.target.value
+speed.oninput = e=> source.playbackRate.value = e.target.value
+pitch.oninput = e=> source.detune.value = e.target.value
+
+bass.oninput = e=> bass.gain.value = e.target.value
+mid.oninput = e=> mid.gain.value = e.target.value
+treble.oninput = e=> treble.gain.value = e.target.value
+
+delay.oninput = e=>{
+    delayNode.delayTime.value = e.target.value
+    delayGain.gain.value = e.target.value
+}
+
+dist.oninput = e=>{
+    const k = e.target.value
+    const curve = new Float32Array(44100)
+    for(let i=0;i<44100;i++){
+        let x=i*2/44100-1
+        curve[i]=(1+k)*x/(1+k*Math.abs(x))
+    }
+    distortion.curve = curve
+}
+
+comp.oninput = e=>{
+    compressor.threshold.value = -50 + (e.target.value*40)
+}
+
+/* ---------- Recording ---------- */
+
+const dest = ctx.createMediaStreamDestination()
+analyser.connect(dest)
+recorder = new MediaRecorder(dest.stream)
+
+recorder.ondataavailable = e=> chunks.push(e.data)
+
+recorder.onstop = ()=>{
+    const blob = new Blob(chunks,{type:'audio/wav'})
+    const url = URL.createObjectURL(blob)
+    const a=document.createElement("a")
+    a.href=url
+    a.download="export.wav"
+    a.click()
+    chunks=[]
+}
+
+function startRec(){ recorder.start() }
+function stopRec(){ recorder.stop() }
+
+/* ---------- Visualizer ---------- */
+
+const canvas=document.getElementById("viz")
+const c=canvas.getContext("2d")
+analyser.fftSize=256
+const data=new Uint8Array(analyser.frequencyBinCount)
+
+function draw(){
+    requestAnimationFrame(draw)
+    analyser.getByteFrequencyData(data)
+    c.clearRect(0,0,canvas.width,canvas.height)
+    let w=canvas.width/data.length
+    for(let i=0;i<data.length;i++){
+        let h=data[i]
+        c.fillRect(i*w,120-h/2,w-1,h/2)
+    }
+}
+draw()
+</script>
+</body>
+</html>
